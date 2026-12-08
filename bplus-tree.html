@@ -1,0 +1,690 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Index Lab · B+ Tree Explorer</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f3f4ee; --panel: #fffefa; --ink: #17231e; --muted: #526158;
+    --line: #d4dbd1; --green: #215a42; --mint: #d6ebdf; --light: #eaf1e8;
+    --gold: #f4d281; --gold-dark: #745114; --mono: Consolas, "Courier New", monospace;
+    font-family: "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: var(--ink); background: var(--bg); }
+  .wrap { width: min(1200px, calc(100% - 40px)); margin: auto; }
+  header { border-bottom: 1px solid var(--line); background: var(--panel); }
+  header .wrap { display: flex; align-items: center; gap: 8px; padding-block: 13px; font-weight: 800; }
+  .mark { background: var(--green); color: white; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; }
+  main { padding-block: 26px; }
+  h1 { font: 500 clamp(2.4rem, 5.5vw, 4rem)/1 Georgia, serif; margin: 0; letter-spacing: -.045em; }
+  h2 { font-size: 1.02rem; margin: 0 0 10px; }
+  p { line-height: 1.45; }
+  .intro { margin: 9px 0 19px; color: var(--muted); }
+  .scenarios { display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 14px; align-items: center; }
+  .scenarios strong { margin-right: 5px; font-size: .87rem; }
+  button, input, select { font: inherit; color: var(--ink); border: 1px solid #aebdaf; border-radius: 6px; padding: 7px 10px; background: var(--panel); }
+  button { cursor: pointer; font-size: .86rem; }
+  button:disabled { opacity: .48; cursor: default; }
+  button:hover:not(:disabled) { border-color: var(--green); }
+  button[aria-pressed="true"], .primary { color: white; background: var(--green); border-color: var(--green); }
+  :is(button,input,select,a):focus-visible { outline: 3px solid #a96b10; outline-offset: 2px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(280px, 1fr); gap: 13px; align-items: start; }
+  .stack { display: grid; gap: 13px; min-width: 0; }
+  .panel { min-width: 0; border: 1px solid var(--line); border-radius: 11px; padding: 14px; background: var(--panel); }
+  .panel-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 3px 10px; align-items: baseline; }
+  .small, .hint { color: var(--muted); font-size: .81rem; }
+  .hint { margin: 8px 0 0; }
+  .diagram { overflow: auto; min-height: 228px; max-height: 470px; padding: 17px 12px 12px; border: 1px solid var(--line); border-radius: 8px; background-color: #f6f8f2; background-image: radial-gradient(#d3ded0 1px, transparent 1px); background-size: 13px 13px; }
+  .tree { width: max-content; margin-inline: auto; }
+  .branch { display: flex; align-items: center; flex-direction: column; padding-inline: 4px; position: relative; }
+  .children { display: flex; position: relative; margin-top: 12px; padding-top: 13px; }
+  .children::before { content: ""; position: absolute; top: -12px; left: 50%; height: 13px; border-left: 1px solid #6e8a78; }
+  .children > .branch::before, .children > .branch::after { content: ""; position: absolute; top: -13px; width: 50%; height: 13px; border-top: 1px solid #6e8a78; }
+  .children > .branch::before { right: 50%; border-right: 1px solid #6e8a78; }
+  .children > .branch::after { left: 50%; }
+  .children > .branch:first-child::before { border-top: 0; }
+  .children > .branch:last-child::after { border-top: 0; }
+  .page { min-width: 76px; background: var(--panel); border: 1px solid #8ca797; border-radius: 7px; padding: 5px 6px 6px; text-align: center; white-space: nowrap; }
+  .page[data-kind="leaf"] { background: var(--mint); }
+  .page[data-highlight="true"] { background: var(--gold); border-color: var(--gold-dark); box-shadow: 0 0 0 2px #f4d28177; }
+  .page-label { display: block; font: .67rem var(--mono); color: var(--muted); margin-bottom: 3px; }
+  .key { display: inline-block; margin: 0 2px; padding: 2px 4px; border: 1px solid #a3b8a8; background: #fffefa; border-radius: 3px; font: 700 .82rem var(--mono); }
+  .key[data-match="true"] { color: #fff; background: var(--green); border-color: var(--green); }
+  .leaf-chain { display: flex; gap: 5px; align-items: center; overflow: auto; margin: 9px 0 0; padding-bottom: 3px; white-space: nowrap; color: var(--muted); font: .76rem var(--mono); }
+  .leaf-chip { background: var(--mint); color: var(--ink); border-radius: 4px; padding: 3px 5px; }
+  .legend { margin: 8px 0 0; color: var(--muted); font-size: .78rem; }
+  .legend b { color: var(--green); }
+  .compare { display: grid; grid-template-columns: minmax(98px, 132px) 1fr 35px; gap: 6px 8px; align-items: center; font-size: .83rem; }
+  .meter { background: var(--light); height: 9px; border-radius: 5px; overflow: hidden; }
+  .bar { height: 100%; width: 0; background: var(--green); transition: width .25s ease; }
+  .bar.scan { background: #b08338; }
+  .compare output { text-align: right; font: 700 .9rem var(--mono); }
+  label { display: block; margin-bottom: 4px; font-size: .79rem; color: var(--muted); }
+  input, select { width: 100%; min-width: 0; font-size: .84rem; }
+  .fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(85px,1fr)); gap: 7px; }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 9px; }
+  .step-count { color: var(--green); font: 700 .79rem var(--mono); }
+  .timeline { display: flex; gap: 5px; flex-wrap: wrap; margin: 3px 0 12px; }
+  .timeline button { min-width: 30px; padding-inline: 7px; font: .78rem var(--mono); }
+  .step-text { min-height: 46px; margin: 0; font-size: .9rem; }
+  .logic { margin: 10px 0 0; padding: 9px 10px; border-left: 3px solid #8ca797; border-radius: 0 5px 5px 0; background: var(--light); }
+  .logic h3 { margin: 0 0 3px; font-size: .78rem; color: var(--green); }
+  .logic p { margin: 0; font-size: .84rem; }
+  .explain { margin-top: 13px; }
+  .explain > p { margin: 0 0 11px; font-size: .91rem; }
+  .explain-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .explain details { border: 1px solid var(--line); border-radius: 7px; padding: 9px 10px; }
+  .explain summary { color: var(--green); cursor: pointer; font-weight: 700; font-size: .87rem; }
+  .explain details p { margin: 7px 0 0; font-size: .85rem; }
+  .extra-labs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; margin-top: 13px; }
+  .extra-labs .fields { margin: 10px 0 12px; }
+  .experiment-result { margin: 0 0 11px; font-size: .89rem; }
+  .practice-question { margin: 0 0 9px; font-size: .9rem; font-weight: 700; }
+  .practice-choices { display: grid; gap: 6px; }
+  .practice-choices button { text-align: left; }
+  .practice-feedback { min-height: 2.6em; }
+  pre { margin: 2px 0 0; padding: 9px; border-radius: 6px; background: var(--light); overflow: auto; color: var(--green); font: .79rem/1.5 var(--mono); }
+  footer p { color: var(--muted); font-size: .81rem; }
+  a { color: var(--green); }
+  @media (max-width: 770px) { .layout, .explain-grid, .extra-labs { grid-template-columns: 1fr; } }
+  @media (max-width: 410px) { .wrap { width: calc(100% - 20px); } .panel { padding: 10px; } }
+  @media (prefers-reduced-motion: reduce) { .bar { transition: none; } }
+</style>
+</head>
+<body>
+<header><div class="wrap"><span class="mark" aria-hidden="true">⌘</span>Index Lab</div></header>
+<main class="wrap">
+  <h1>B+ Tree Explorer</h1>
+  <p class="intro">Follow a record through a database index. Then change the tree and see which pages split, move, or merge.</p>
+  <nav class="scenarios" aria-label="Guided examples">
+    <strong>Guided examples</strong>
+    <button type="button" data-demo="lookup">Find a record</button>
+    <button type="button" data-demo="range">Read a range</button>
+    <button type="button" data-demo="split">Split a page</button>
+    <button type="button" data-demo="merge">Merge pages</button>
+  </nav>
+  <div class="layout">
+    <div class="stack">
+      <section class="panel" aria-labelledby="tree-title">
+        <div class="panel-head"><h2 id="tree-title">Index pages</h2><span id="tree-size" class="small"></span></div>
+        <div class="diagram" tabindex="0" aria-label="Scrollable B+ tree diagram"><div id="tree" class="tree"></div></div>
+        <div id="chain" class="leaf-chain" aria-label="Linked leaf pages"></div>
+        <p class="legend">White: routing page · <b>Green: record page</b> · Gold: current page</p>
+      </section>
+      <section class="panel" aria-labelledby="work-title">
+        <h2 id="work-title">Pages read</h2>
+        <div class="compare">
+          <span>B+ tree index</span><div class="meter" aria-hidden="true"><div id="index-bar" class="bar"></div></div><output id="index-reads">0</output>
+          <span>Table scan</span><div class="meter" aria-hidden="true"><div id="scan-bar" class="bar scan"></div></div><output id="scan-reads">—</output>
+        </div>
+        <p id="work-hint" class="hint"></p>
+      </section>
+    </div>
+    <div class="stack">
+      <section class="panel" aria-label="Operation walkthrough">
+        <div class="panel-head"><h2 id="trace-title"></h2><span id="step-count" class="step-count"></span></div>
+        <div id="timeline" class="timeline" aria-label="Operation steps"></div>
+        <p id="step-text" class="step-text" role="status"></p>
+        <div class="logic"><h3>Why this step?</h3><p id="step-why"></p></div>
+        <div class="actions">
+          <button id="back" type="button">Back</button><button id="next" class="primary" type="button">Next step</button>
+          <button id="play" type="button">Play</button><button id="replay" type="button">Replay</button>
+        </div>
+      </section>
+      <section class="panel" aria-labelledby="sandbox-title">
+        <h2 id="sandbox-title">Try your own keys</h2>
+        <form id="operation-form">
+          <div class="fields">
+            <div><label for="operation">Operation</label><select id="operation">
+              <option value="lookup">Find</option><option value="range">Range</option><option value="insert">Insert</option><option value="delete">Delete</option>
+            </select></div>
+            <div><label id="first-label" for="key">Key</label><input id="key" type="number" min="-999" max="999" step="1" required value="95"></div>
+            <div id="last-field" hidden><label for="last">End key</label><input id="last" type="number" min="-999" max="999" step="1" value="65"></div>
+          </div>
+          <div class="actions"><button id="run" class="primary" type="submit">Run operation</button><button id="reset" type="button">Reset sample</button></div>
+          <p id="form-message" class="hint" role="status">Each guided example starts with a fresh sample tree.</p>
+          <p id="pending-message" class="hint" hidden>Reach the last step to apply this change to the tree.</p>
+        </form>
+      </section>
+      <section class="panel" aria-labelledby="code-title">
+        <h2 id="code-title">Pseudocode</h2>
+        <p class="hint">These lines summarize the logic behind the selected operation.</p>
+        <pre id="code"></pre>
+      </section>
+    </div>
+  </div>
+  <section class="panel explain" aria-labelledby="explain-title">
+    <h2 id="explain-title">How the B+ tree works</h2>
+    <p>A B+ tree gives a database a route to a record. The <strong>root</strong> is the starting page, the white <strong>routing pages</strong> direct the search, and the green <strong>leaf pages</strong> hold the sorted record keys. All leaves are the same distance from the root.</p>
+    <div class="explain-grid">
+      <details open>
+        <summary>How does a lookup choose a branch?</summary>
+        <p>Each separator is the smallest key in the branch immediately to its right. With separators <strong>30</strong> and <strong>60</strong>, a key below 30 goes left, a key of at least 30 and below 60 goes to the middle, and a key of 60 or higher goes right.</p>
+      </details>
+      <details>
+        <summary>Why are the leaves linked?</summary>
+        <p>For a range from 25 to 65, start at the leaf where 25 would be. Keep only keys inside the range and follow the leaf links in order until you reach or pass 65, or run out of leaves. The tree only has to route you to the first leaf.</p>
+      </details>
+      <details>
+        <summary>What happens when a page gets too full?</summary>
+        <p>This lab fits three record keys in a leaf. Inserting a fourth splits it into two leaves. The parent gets a separator pointing to the start of the new right-hand leaf. If the parent also runs out of room, the split moves upward. A root split adds one level to the tree.</p>
+      </details>
+      <details>
+        <summary>What happens when a page gets too empty?</summary>
+        <p>In this lab, a non-root leaf needs at least two keys. An underfilled leaf first tries to borrow from a neighboring leaf with the same parent. If neither neighbor can spare a key, it merges with one. Separators update to match the new boundaries. The tree loses a level if the root is left with one child.</p>
+      </details>
+      <details>
+        <summary>What do the read counters measure?</summary>
+        <p>One read means visiting one simulated page. An indexed lookup visits the routing pages on its path and the final leaf. A table scan reads the original rows in order, two per page in this model. A unique-key scan stops at the match. A range scan checks every table page because the rows are unsorted. These are page counts from the model; a real database can have different page sizes, caching, and extra record reads.</p>
+      </details>
+      <details>
+        <summary>What does an index cost on writes?</summary>
+        <p>When a record changes, its index may need to change too. Inserts can split pages, and deletes can trigger borrowing or merging. Indexes trade some storage and write work for faster access to many queries. This lab shows those structural changes and counts the reads used to find the starting leaf.</p>
+      </details>
+      <details>
+        <summary>How does this relate to a SQL query?</summary>
+        <p>Suppose you have an <code>orders</code> table and an index on <code>order_id</code>. The first query is a point lookup. The second is a range lookup and includes both endpoints.</p>
+        <pre>SELECT * FROM orders WHERE order_id = 77;
+SELECT * FROM orders WHERE order_id BETWEEN 25 AND 65;</pre>
+        <p>The database chooses a plan based on the query and its estimated cost. A leaf entry may point to a table row, so fetching the complete row can require another read.</p>
+      </details>
+      <details>
+        <summary>How does lookup work grow as the table grows?</summary>
+        <p>Each routing page can point to several child pages. That lets the tree handle many more records before it needs an extra level. A point lookup follows one path, so its page reads grow roughly logarithmically as records increase. A scan for a missing key checks every table page, so its reads grow linearly. A range lookup also reads the leaves needed to cover the requested interval.</p>
+      </details>
+    </div>
+  </section>
+  <div class="extra-labs">
+    <section class="panel" aria-labelledby="experiment-title">
+      <h2 id="experiment-title">Experiment with a bigger table</h2>
+      <p class="hint">Change the table size and where the match lies in table order. The experiment builds a separate index for the selected rows.</p>
+      <div class="fields">
+        <div><label for="experiment-size">Records</label><select id="experiment-size">
+          <option value="16">16</option><option value="64" selected>64</option><option value="256">256</option>
+        </select></div>
+        <div><label for="experiment-target">Lookup target</label><select id="experiment-target">
+          <option value="first">First table row</option><option value="last" selected>Last table row</option><option value="missing">Key is missing</option>
+        </select></div>
+      </div>
+      <p id="experiment-result" class="experiment-result" role="status"></p>
+      <div class="compare">
+        <span>B+ tree index</span><div class="meter" aria-hidden="true"><div id="experiment-index-bar" class="bar"></div></div><output id="experiment-index"></output>
+        <span>Table scan</span><div class="meter" aria-hidden="true"><div id="experiment-scan-bar" class="bar scan"></div></div><output id="experiment-scan"></output>
+      </div>
+      <p id="experiment-why" class="hint"></p>
+    </section>
+    <section class="panel" aria-labelledby="practice-title">
+      <div class="panel-head"><h2 id="practice-title">Check your understanding</h2><span id="practice-count" class="step-count"></span></div>
+      <p id="practice-question" class="practice-question"></p>
+      <div id="practice-choices" class="practice-choices" role="group" aria-labelledby="practice-question"></div>
+      <p id="practice-feedback" class="hint practice-feedback" role="status"></p>
+      <div class="actions"><button id="practice-next" type="button">Next question</button></div>
+    </section>
+  </div>
+  <footer><p>References · <a href="https://designed-to-scale.vercel.app/#/indexes/1">Designed to Scale: Indexes</a> · <a href="https://byte-sized-algorithms.vercel.app/#/big-o/1">Algo Lab: Big-O Notation</a> · <a href="https://protocolexplorer.org/learn-bitcoin">Protocol Explorer</a></p></footer>
+</main>
+<script>
+"use strict";
+
+const maxLeafKeys = 3;
+const maxChildren = 4;
+const minOccupancy = 2;
+const tablePageSize = 2;
+const sample = [40, 10, 75, 20, 55, 32, 95, 12, 60, 25, 70, 85, 30, 77];
+const byId = id => document.getElementById(id);
+
+function makePage(tree, leaf) {
+  return { id: tree.nextId++, leaf, keys: [], children: [], next: null };
+}
+
+function makeTree() {
+  const tree = { nextId: 1, root: null, rows: [] };
+  tree.root = makePage(tree, true);
+  return tree;
+}
+
+function smallest(page) {
+  while (!page.leaf) page = page.children[0];
+  return page.keys[0];
+}
+
+function refresh(page) {
+  if (page.leaf) return;
+  for (const child of page.children) refresh(child);
+  page.keys = page.children.slice(1).map(smallest);
+}
+
+function firstLeaf(page) {
+  while (!page.leaf) page = page.children[0];
+  return page;
+}
+
+function descend(tree, key, visit) {
+  const parents = [];
+  let page = tree.root;
+  while (!page.leaf) {
+    let index = 0;
+    while (index < page.keys.length && key >= page.keys[index]) index++;
+    const child = page.children[index];
+    const lower = page.keys[index - 1];
+    const upper = page.keys[index];
+    const rule = [lower === undefined ? "" : `${key} ≥ ${lower}`,
+      upper === undefined ? "" : `${key} < ${upper}`].filter(Boolean).join(" and ");
+    visit(page, `At routing page P${page.id}, follow child P${child.id}.`,
+      `This branch fits because ${rule}. A key equal to a separator goes to the branch on its right.`);
+    parents.push(page);
+    page = child;
+  }
+  visit(page, `Read leaf P${page.id}, where matching records can be stored.`,
+    "The routing pages narrow down the key range. The leaf is where we check the actual record keys.");
+  return { page, parents };
+}
+
+function insertKey(tree, key, visit, note) {
+  const { page, parents } = descend(tree, key, visit);
+  if (page.keys.includes(key)) {
+    note("Duplicate key", `${key} is already present.`, [page.id], [key],
+      "Keys act like unique record IDs in this lab. Inserting that ID again leaves the existing record in place.");
+    return;
+  }
+  page.keys.push(key);
+  page.keys.sort((a, b) => a - b);
+  tree.rows.push(key);
+  note("Insert into leaf", `Place ${key} in sorted order in P${page.id}.`, [page.id], [key],
+    page.keys.length > maxLeafKeys ? `The leaf has ${page.keys.length} keys but fits only ${maxLeafKeys}, so it must split.`
+      : `The leaf has ${page.keys.length} keys, within its capacity of ${maxLeafKeys}.`);
+
+  let current = page;
+  while (current.leaf ? current.keys.length > maxLeafKeys : current.children.length > maxChildren) {
+    const right = makePage(tree, current.leaf);
+    if (current.leaf) {
+      right.keys = current.keys.splice(2);
+      right.next = current.next;
+      current.next = right;
+    } else {
+      right.children = current.children.splice(3);
+    }
+    const parent = parents.pop();
+    if (parent) parent.children.splice(parent.children.indexOf(current) + 1, 0, right);
+    else {
+      tree.root = makePage(tree, false);
+      tree.root.children = [current, right];
+    }
+    refresh(tree.root);
+    note(parent ? "Split page" : "Grow the root",
+      `Split P${current.id} into P${current.id} and P${right.id}. Add separator ${smallest(right)} to P${(parent ?? tree.root).id}.`,
+      [current.id, right.id, (parent ?? tree.root).id], [key],
+      `The separator ${smallest(right)} is the smallest key in the new right-hand branch. Future searches use it to choose between the two pages.`);
+    current = parent ?? tree.root;
+  }
+  refresh(tree.root);
+  note("Insertion complete", `Record ${key} is indexed.`, [], [key],
+    "Every leaf is still the same distance from the root. If the root split, it added the same extra step to every path.");
+}
+
+function contents(page) { return page.leaf ? page.keys : page.children; }
+
+function deleteKey(tree, key, visit, note) {
+  const { page, parents } = descend(tree, key, visit);
+  const position = page.keys.indexOf(key);
+  if (position < 0) {
+    note("Key not found", `There is no record with key ${key}.`, [page.id], [],
+      "The search reached the only leaf where this key could be stored. With no match, there is nothing to delete.");
+    return;
+  }
+  page.keys.splice(position, 1);
+  tree.rows.splice(tree.rows.indexOf(key), 1);
+  refresh(tree.root);
+  note("Remove from leaf", `Remove ${key} from leaf P${page.id}.`, [page.id], [],
+    page !== tree.root && page.keys.length < minOccupancy
+      ? `The leaf now has ${page.keys.length} key, below the minimum of ${minOccupancy}. Check whether a sibling can lend a key.`
+      : "The leaf still meets its minimum occupancy. Any affected separators are updated.");
+  let current = page;
+  while (parents.length && contents(current).length < minOccupancy) {
+    const parent = parents.pop();
+    const index = parent.children.indexOf(current);
+    const left = parent.children[index - 1];
+    const right = parent.children[index + 1];
+    if (left && contents(left).length > minOccupancy) {
+      contents(current).unshift(contents(left).pop());
+      refresh(tree.root);
+      note("Borrow from left", `Move an entry from P${left.id} into P${current.id} and update the separators.`, [left.id, current.id, parent.id], [],
+        "The left sibling can spare its last entry and still meet the minimum. Moving the boundary entry keeps the keys in order.");
+      break;
+    }
+    if (right && contents(right).length > minOccupancy) {
+      contents(current).push(contents(right).shift());
+      refresh(tree.root);
+      note("Borrow from right", `Move an entry from P${right.id} into P${current.id} and update the separators.`, [right.id, current.id, parent.id], [],
+        "The right sibling can spare its first entry and still meet the minimum. Moving the boundary entry keeps the keys in order.");
+      break;
+    }
+    const kept = left ?? current;
+    const removed = left ? current : right;
+    contents(kept).push(...contents(removed));
+    if (kept.leaf) kept.next = removed.next;
+    parent.children.splice(parent.children.indexOf(removed), 1);
+    refresh(tree.root);
+    note("Merge pages", `Combine P${kept.id} and P${removed.id}. Remove the extra child from P${parent.id}.`, [kept.id, parent.id], [],
+      "Neither sibling can lend an entry. The contents fit in one page, and the parent now has one fewer child.");
+    current = parent;
+  }
+  if (!tree.root.leaf && tree.root.children.length === 1) {
+    tree.root = tree.root.children[0];
+    note("Shrink the root", `The root has one child left. P${tree.root.id} becomes the root.`, [tree.root.id], [],
+      "With a single child, the old root makes no routing decision. Promoting its child removes one page from every search path.");
+  }
+  note("Deletion complete", `Record ${key} is gone and the tree is balanced.`, [], [],
+    "Each non-root page again meets its minimum size, and the leaf links still connect the keys in order.");
+}
+
+function scanCost(rows, kind, key) {
+  if (kind === "range") return Math.ceil(rows.length / tablePageSize);
+  if (kind !== "lookup") return null;
+  const position = rows.indexOf(key);
+  const rowsRead = position < 0 ? rows.length : position + 1;
+  return Math.ceil(rowsRead / tablePageSize);
+}
+
+const code = {
+  lookup: "page = find_leaf(root, key)\nreturn page.record(key)",
+  range: "page = find_leaf(root, start)\nwhile page exists:\n  emit records from start to end\n  stop if the last key reaches end\n  page = page.next",
+  insert: "page = find_leaf(root, key)\ninsert key in sorted order\nwhile a page is full beyond capacity:\n  split page; update parent",
+  delete: "page = find_leaf(root, key)\nremove key\nwhile a nonroot page is underfull:\n  borrow or merge; update parent"
+};
+const operationNames = { lookup: "Find record", range: "Read range", insert: "Insert record", delete: "Delete record" };
+
+function buildTrace(original, kind, key, end) {
+  const tree = structuredClone(original);
+  const frames = [];
+  let reads = 0;
+  function note(title, text, active, matches, why) {
+    const diagram = page => ({ id: page.id, leaf: page.leaf, keys: [...page.keys], children: page.children.map(diagram) });
+    const leaves = [];
+    for (let page = firstLeaf(tree.root); page !== null; page = page.next) leaves.push(page.id);
+    frames.push({ title, text, why, active, matches, reads, root: diagram(tree.root), leaves, size: tree.rows.length });
+  }
+  function visit(page, text, why) {
+    reads++;
+    note("Read page", text, [page.id], [], why);
+  }
+
+  const target = kind === "range" ? `${key}–${end}` : key;
+  note(`${operationNames[kind]} · ${target}`, "Start at the root. Use the timeline or play the operation to see each step.", [], [],
+    "The root gives us the first decision about where to look. In a small tree, it can also be the only leaf.");
+  if (kind === "insert") insertKey(tree, key, visit, note);
+  else if (kind === "delete") deleteKey(tree, key, visit, note);
+  else {
+    let { page } = descend(tree, key, visit);
+    if (kind === "lookup") {
+      const found = page.keys.includes(key);
+      note(found ? "Record found" : "Key not found",
+        found ? `Record ${key} is on leaf P${page.id}.` : `Leaf P${page.id} does not contain ${key}.`,
+        [page.id], found ? [key] : [],
+        found ? "The separators led to the only leaf where this key could appear."
+          : "The only leaf where this key could appear has already been checked.");
+    } else {
+      const matches = [];
+      for (;;) {
+        matches.push(...page.keys.filter(value => value >= key && value <= end));
+        note("Check the leaf", `Collect matching records from P${page.id}.`, [page.id], [...matches],
+          `Keep only keys from ${key} through ${end}, including both endpoints.`);
+        if (!page.next || page.keys.at(-1) >= end) break;
+        const previous = page;
+        page = page.next;
+        visit(page, `Follow the leaf link from P${previous.id} to P${page.id}.`,
+          "The leaf link leads directly to the next group of larger keys, so there is no need to go back through the root.");
+      }
+      note("Range complete", matches.length ? `Found ${matches.length} records: ${matches.join(", ")}.` : "No records fall in this range.", [], matches,
+        "The leaves are sorted. Once we reach the end of the range or run out of leaves, there are no more matching keys to collect.");
+    }
+  }
+  return { tree, frames, kind, scan: scanCost(original.rows, kind, key) };
+}
+
+function sampleTree(keys = sample) {
+  const tree = makeTree();
+  const ignore = () => {};
+  for (const key of keys) insertKey(tree, key, ignore, ignore);
+  return tree;
+}
+
+function compareLookup(count, target) {
+  // An odd multiplier visits each key once for the available power-of-two sizes.
+  const rows = Array.from({ length: count }, (_, index) => (index * 37 + 11) % count + 1);
+  const index = sampleTree(rows);
+  const key = target === "missing" ? count + 1 : rows[target === "first" ? 0 : rows.length - 1];
+  let indexReads = 0;
+  const { page } = descend(index, key, () => { indexReads++; });
+  return { key, indexReads, scanReads: scanCost(rows, "lookup", key), found: page.keys.includes(key) };
+}
+
+function renderExperiment() {
+  const count = Number(byId("experiment-size").value);
+  const target = byId("experiment-target").value;
+  const result = compareLookup(count, target);
+  const scale = Math.max(result.indexReads, result.scanReads);
+  byId("experiment-result").textContent =
+    `Key ${result.key} ${result.found ? "found" : "absent"} in ${count} records · ${result.indexReads} index reads · ${result.scanReads} scan reads`;
+  byId("experiment-index").textContent = result.indexReads;
+  byId("experiment-scan").textContent = result.scanReads;
+  byId("experiment-index-bar").style.width = `${100 * result.indexReads / scale}%`;
+  byId("experiment-scan-bar").style.width = `${100 * result.scanReads / scale}%`;
+  byId("experiment-why").textContent = {
+    first: "The scan can stop on the first table page. The index still follows a path from the root to a leaf.",
+    last: "The match is in the last table row, so the scan reads every table page before stopping.",
+    missing: "The scan checks every table page to rule out a match. The index checks the leaf where the key would belong."
+  }[target];
+}
+
+const questions = [
+  { prompt: "A routing page has separators 30 and 60. Which branch contains key 30?",
+    choices: ["Left branch", "Middle branch", "Right branch"], correct: 1,
+    reason: "The middle branch starts at 30 and ends before 60. Equality follows the branch immediately to the right of that separator." },
+  { prompt: "After finding the starting leaf for a range, how does the index reach the next group of keys?",
+    choices: ["Follow the next-leaf link", "Start at the root for every key", "Scan the original table"], correct: 0,
+    reason: "The leaf links connect pages in sorted order, so the next group of keys is one link away." },
+  { prompt: "A non-root leaf falls below its minimum size and its siblings cannot lend a key. What does this lab do?",
+    choices: ["Split the leaf", "Leave the leaf underfilled", "Merge with a sibling"], correct: 2,
+    reason: "The two pages fit together. Their parent loses one child and updates its routing keys." }
+];
+let questionIndex = 0;
+
+function renderPractice() {
+  const question = questions[questionIndex];
+  byId("practice-count").textContent = `${questionIndex + 1} / ${questions.length}`;
+  byId("practice-question").textContent = question.prompt;
+  byId("practice-feedback").textContent = "";
+  byId("practice-next").textContent = questionIndex === questions.length - 1 ? "Restart practice" : "Next question";
+  const choices = byId("practice-choices");
+  choices.replaceChildren(...question.choices.map((choice, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = choice;
+    button.setAttribute("aria-pressed", "false");
+    button.addEventListener("click", () => {
+      const correct = index === question.correct;
+      for (const option of choices.children) option.setAttribute("aria-pressed", String(option === button));
+      byId("practice-feedback").textContent =
+        `${correct ? "Correct." : `The answer is “${question.choices[question.correct]}.”`} ${question.reason}`;
+    });
+    return button;
+  }));
+}
+
+const examples = {
+  lookup: { kind: "lookup", key: 77 },
+  range: { kind: "range", key: 25, end: 65 },
+  split: { kind: "insert", key: 25, rows: [10, 20, 30] },
+  merge: { kind: "delete", key: 10, rows: [10, 20, 30, 40] }
+};
+const operation = byId("operation");
+const keyInput = byId("key");
+const lastInput = byId("last");
+const demoButtons = [...document.querySelectorAll("[data-demo]")];
+let tree;
+let trace;
+let position;
+let timer = null;
+let pendingWrite = false;
+
+function renderBranch(page, frame) {
+  const branch = document.createElement("div");
+  branch.className = "branch";
+  const card = document.createElement("div");
+  card.className = "page";
+  card.dataset.kind = page.leaf ? "leaf" : "internal";
+  card.dataset.highlight = String(frame.active.includes(page.id));
+  const label = document.createElement("span");
+  label.className = "page-label";
+  label.textContent = `${page.leaf ? "Leaf" : "Route"} P${page.id}`;
+  card.append(label);
+  for (const value of page.keys) {
+    const key = document.createElement("span");
+    key.className = "key";
+    key.dataset.match = String(page.leaf && frame.matches.includes(value));
+    key.textContent = value;
+    card.append(key);
+  }
+  if (page.leaf && !page.keys.length) card.append("Empty");
+  branch.append(card);
+  if (page.children.length) {
+    const children = document.createElement("div");
+    children.className = "children";
+    children.append(...page.children.map(child => renderBranch(child, frame)));
+    branch.append(children);
+  }
+  return branch;
+}
+
+function render() {
+  const frame = trace.frames[position];
+  byId("tree").replaceChildren(renderBranch(frame.root, frame));
+  byId("tree-size").textContent = `${frame.size} records · up to 3 keys per leaf`;
+  const chain = byId("chain");
+  chain.replaceChildren("Leaf links:");
+  frame.leaves.forEach((id, index) => {
+    if (index) chain.append(" → ");
+    const chip = document.createElement("span");
+    chip.className = "leaf-chip";
+    chip.textContent = `P${id}`;
+    chain.append(chip);
+  });
+  byId("trace-title").textContent = frame.title;
+  byId("step-text").textContent = frame.text;
+  byId("step-why").textContent = frame.why;
+  byId("step-count").textContent = `${position + 1} / ${trace.frames.length}`;
+  const steps = [...byId("timeline").children];
+  steps.forEach((button, index) => button.setAttribute("aria-pressed", String(index === position)));
+  byId("back").disabled = position === 0;
+  byId("next").disabled = position === trace.frames.length - 1;
+  byId("play").textContent = timer === null ? "Play" : "Pause";
+  byId("run").disabled = pendingWrite;
+  byId("pending-message").hidden = !pendingWrite;
+  byId("index-reads").textContent = frame.reads;
+  byId("scan-reads").textContent = trace.scan ?? "—";
+  const scale = Math.max(1, trace.scan ?? 0, trace.frames.at(-1).reads);
+  byId("index-bar").style.width = `${100 * frame.reads / scale}%`;
+  byId("scan-bar").style.width = `${100 * (trace.scan ?? 0) / scale}%`;
+  byId("work-hint").textContent = trace.scan === null
+    ? "The index counter tracks the descent to the record. Page writes are outside this comparison."
+    : "This model counts one read per index page and groups the unsorted table into two-record pages. The table-scan counter shows its total reads for this query.";
+  byId("code").textContent = code[trace.kind];
+}
+
+function pause() {
+  clearInterval(timer);
+  timer = null;
+}
+
+function show(index) {
+  position = index;
+  if (position === trace.frames.length - 1) {
+    pause();
+    if (pendingWrite) {
+      tree = trace.tree;
+      pendingWrite = false;
+    }
+  }
+  render();
+}
+
+function launch(kind, key, end) {
+  pause();
+  trace = buildTrace(tree, kind, key, end);
+  pendingWrite = kind === "insert" || kind === "delete";
+  byId("timeline").replaceChildren(...trace.frames.map((frame, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = index + 1;
+    button.title = frame.title;
+    button.setAttribute("aria-label", `Step ${index + 1}: ${frame.title}`);
+    button.addEventListener("click", () => { pause(); show(index); });
+    return button;
+  }));
+  show(0);
+}
+
+function syncFields() {
+  const range = operation.value === "range";
+  byId("last-field").hidden = !range;
+  lastInput.required = range;
+  lastInput.disabled = !range;
+  byId("first-label").textContent = range ? "Start key" : "Key";
+}
+
+function startExample(name) {
+  const example = examples[name];
+  tree = sampleTree(example.rows);
+  for (const button of demoButtons) button.setAttribute("aria-pressed", String(button.dataset.demo === name));
+  operation.value = example.kind;
+  keyInput.value = example.key;
+  lastInput.value = example.end ?? 65;
+  syncFields();
+  byId("form-message").textContent = "Each guided example starts with a fresh sample tree.";
+  launch(example.kind, example.key, example.end);
+}
+
+for (const button of demoButtons) button.addEventListener("click", () => startExample(button.dataset.demo));
+operation.addEventListener("change", syncFields);
+byId("operation-form").addEventListener("submit", event => {
+  event.preventDefault();
+  if (pendingWrite) return;
+  const key = keyInput.valueAsNumber;
+  const end = lastInput.valueAsNumber;
+  if (operation.value === "range" && end < key) {
+    byId("form-message").textContent = "End key must be at least the start key.";
+    return;
+  }
+  for (const button of demoButtons) button.setAttribute("aria-pressed", "false");
+  byId("form-message").textContent = "Each new operation uses the tree as it stands after the previous operation.";
+  launch(operation.value, key, end);
+});
+byId("reset").addEventListener("click", () => startExample("lookup"));
+byId("back").addEventListener("click", () => { pause(); show(position - 1); });
+byId("next").addEventListener("click", () => { pause(); show(position + 1); });
+function playFrom(index) {
+  pause();
+  timer = setInterval(() => show(position + 1), 760);
+  show(index);
+}
+byId("play").addEventListener("click", () => {
+  if (timer !== null) { pause(); render(); }
+  else playFrom(position === trace.frames.length - 1 ? 0 : position);
+});
+byId("replay").addEventListener("click", () => playFrom(0));
+startExample("lookup");
+byId("experiment-size").addEventListener("change", renderExperiment);
+byId("experiment-target").addEventListener("change", renderExperiment);
+byId("practice-next").addEventListener("click", () => {
+  questionIndex = (questionIndex + 1) % questions.length;
+  renderPractice();
+});
+renderExperiment();
+renderPractice();
+</script>
+</body>
+</html>
