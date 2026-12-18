@@ -21,7 +21,7 @@ Use **Next step** to go at your own pace or **Play** to watch the operation auto
 
 ## Run locally
 
-Download `bplus-tree(1).html` and open it in your browser. The HTML, CSS, and JavaScript are all in one file, so no installation is needed.
+Download `bplus-tree.html` and open it in your browser. The HTML, CSS, and JavaScript are all in one file, so no installation is needed.
 
 ## References
 
